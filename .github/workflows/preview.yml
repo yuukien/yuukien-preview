@@ -1,0 +1,58 @@
+name: Preview site
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: yuukien/yuukien.github.io
+          ref: cases-rebuild
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Generate site
+        run: python scripts/generate_cases.py
+
+      - name: Prepare preview
+        run: |
+          mkdir -p _site
+          cp *.html _site/
+          cp -r images _site/
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          for p in Path("_site").glob("*.html"):
+              s = p.read_text(encoding="utf-8")
+              s = re.sub(r'(href|src)=(["\'])/(?!/)', r'\1=\2/yuukien-preview/', s)
+              s = re.sub(r'(href|src)=(["\'])https://yuukien.github.io/(?!yuukien-preview/)', r'\1=\2https://yuukien.github.io/yuukien-preview/', s)
+              s = s.replace('<head>', '<head>\n<meta name="robots" content="noindex,nofollow">', 1)
+              p.write_text(s, encoding="utf-8")
+          PY
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy preview
+        id: deployment
+        uses: actions/deploy-pages@v4
